@@ -1,6 +1,6 @@
 # Framework Laptop 12 Expansion Card Mockups
 
-**[Open the 3D preview in your browser](https://htmlpreview.github.io/?https://raw.githubusercontent.com/korzec/framework/main/models/preview.html)** · [Download the standalone preview](models/preview.html) · [Download the STL bundle](models/framework12_expansion_mockups.zip) · [View the editable OpenSCAD source](models/framework12_expansion_mockups.scad)
+**[Open the 3D preview in your browser](https://htmlpreview.github.io/?https://raw.githubusercontent.com/korzec/framework/fce088095dfb945281d41f1e35af00bf9e87af49/models/preview.html)** · [Download the standalone preview](models/preview.html) · [Download the STL bundle](models/framework12_expansion_mockups.zip) · [View the editable OpenSCAD source](models/framework12_expansion_mockups.scad)
 
 The browser preview renders the HTML page directly and fetches only the selected binary STL from `models/stl/`. It supports rotation, zoom, model selection, and individual STL downloads. The downloaded HTML uses the same separate STL files when opened online.
 
