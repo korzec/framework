@@ -41,7 +41,7 @@
 <body>
 <header>
   <h1>Framework Laptop 12 · Expansion Card Mockups</h1>
-  <p>Ten rough concept shells. Each model stays inside a 38 × 30 × 7 mm envelope.</p>
+  <p>Ten rough concept shells share a visible USB-C plug and side rails. Each stays inside 38 × 30 × 6.8 mm.</p>
 </header>
 <div class="layout">
   <nav aria-label="Select a mockup">
@@ -62,8 +62,8 @@
       <div class="error" id="error"></div>
     </section>
     <div class="foot">
-      <span><strong>Live preview:</strong> each STL loads from its own GitHub file when selected.</span>
-      <span>Concept geometry only; connector, latch, PCB, and electrical details are omitted.</span>
+      <span><strong>Live preview:</strong> the selected STL loads from its own GitHub file.</span>
+      <span>Plug and side rails are visual approximations; latch tolerances, PCBs, and electronics are not modeled.</span>
     </div>
   </main>
 </div>
@@ -72,14 +72,14 @@ const MODEL_BASE_URL = 'https://raw.githubusercontent.com/korzec/framework/main/
 const models = [
   {name:'Stylus tip dock', description:'Recessed tip cradle; the full Framework Stylus is larger than the card envelope.', filename:'01_stylus_tip_dock.stl'},
   {name:'USB receiver dock', description:'Recessed receiver bay with a flush hatch outline.', filename:'02_usb_receiver_dock.stl'},
-  {name:'Dual USB-A hub', description:'Two flush USB-A receptacle openings.', filename:'03_dual_usb_a_hub.stl'},
-  {name:'Serial debug', description:'Recessed USB-C-like port and terminal wells.', filename:'04_serial_debug.stl'},
-  {name:'GPIO maker', description:'Recessed contact wells and connector bay.', filename:'05_gpio_maker.stl'},
+  {name:'Dual USB-A hub', description:'Two USB-A receptacles on the exposed end face.', filename:'03_dual_usb_a_hub.stl'},
+  {name:'Serial debug', description:'USB-C receptacle on the exposed end face with top-side terminal wells.', filename:'04_serial_debug.stl'},
+  {name:'GPIO maker', description:'Six GPIO contacts on the exposed end face.', filename:'05_gpio_maker.stl'},
   {name:'NFC reader', description:'Shallow concentric coil grooves on the top face.', filename:'06_nfc_reader.stl'},
   {name:'USB-C power meter', description:'Two recessed ports and an inset display window.', filename:'07_usb_c_power_meter.stl'},
-  {name:'USB data switch', description:'Recessed USB-A port and flush slider track.', filename:'08_usb_data_switch.stl'},
-  {name:'Status display', description:'Inset front display window.', filename:'09_status_display.stl'},
-  {name:'USB-C port guard', description:'Recessed port and flush shutter track.', filename:'10_usb_c_port_guard.stl'}
+  {name:'USB data switch', description:'USB-A receptacle and a visible top-side sliding control.', filename:'08_usb_data_switch.stl'},
+  {name:'Status display', description:'Display window inset into the exposed end face.', filename:'09_status_display.stl'},
+  {name:'USB-C port guard', description:'USB-C receptacle and visible sliding port guard.', filename:'10_usb_c_port_guard.stl'}
 ].map(model => ({...model, url:MODEL_BASE_URL+model.filename}));
 let loadGeneration = 0, downloadObjectURL = null;
 const canvas = document.getElementById('canvas');
@@ -96,7 +96,7 @@ function compile(type, source) {
 }
 function initGL() {
   if (!gl) { showError('WebGL is unavailable in this browser. Try a current browser with hardware acceleration enabled.'); return false; }
-  const vs=`attribute vec3 aPosition; attribute vec3 aNormal; uniform float uYaw; uniform float uPitch; uniform float uScale; uniform float uAspect; varying vec3 vNormal; void main(){ vec3 p=aPosition-vec3(19.0,15.0,3.5); float cy=cos(uYaw), sy=sin(uYaw); vec3 q=vec3(cy*p.x-sy*p.y,sy*p.x+cy*p.y,p.z); float cp=cos(uPitch), sp=sin(uPitch); vec3 r=vec3(q.x,cp*q.y-sp*q.z,sp*q.y+cp*q.z); vec3 n=vec3(cy*aNormal.x-sy*aNormal.y,sy*aNormal.x+cy*aNormal.y,aNormal.z); vNormal=normalize(vec3(n.x,cp*n.y-sp*n.z,sp*n.y+cp*n.z)); gl_Position=vec4(r.x*uScale/uAspect,r.y*uScale,-r.z*0.018,1.0); }`;
+  const vs=`attribute vec3 aPosition; attribute vec3 aNormal; uniform float uYaw; uniform float uPitch; uniform float uScale; uniform float uAspect; varying vec3 vNormal; void main(){ vec3 p=aPosition-vec3(19.0,15.0,3.4); float cy=cos(uYaw), sy=sin(uYaw); vec3 q=vec3(cy*p.x-sy*p.y,sy*p.x+cy*p.y,p.z); float cp=cos(uPitch), sp=sin(uPitch); vec3 r=vec3(q.x,cp*q.y-sp*q.z,sp*q.y+cp*q.z); vec3 n=vec3(cy*aNormal.x-sy*aNormal.y,sy*aNormal.x+cy*aNormal.y,aNormal.z); vNormal=normalize(vec3(n.x,cp*n.y-sp*n.z,sp*n.y+cp*n.z)); gl_Position=vec4(r.x*uScale/uAspect,r.y*uScale,-r.z*0.018,1.0); }`;
   const fs=`precision mediump float; varying vec3 vNormal; void main(){ vec3 n=normalize(vNormal); vec3 light=normalize(vec3(-0.35,-0.45,0.9)); float d=max(dot(n,light),0.0); float shade=0.44+0.56*d; vec3 base=vec3(0.48,0.55,0.62); gl_FragColor=vec4(base*shade,1.0); }`;
   try {
     program=gl.createProgram(); gl.attachShader(program,compile(gl.VERTEX_SHADER,vs)); gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(program);
