@@ -81,45 +81,26 @@ const models = [
   {name:'Status display', description:'Display window inset into the exposed end face.', filename:'09_status_display.stl'},
   {name:'USB-C port guard', description:'USB-C receptacle and visible sliding port guard.', filename:'10_usb_c_port_guard.stl'}
 ].map(model => ({...model, url:MODEL_BASE_URL+model.filename}));
-let loadGeneration = 0, downloadObjectURL = null;
 const canvas = document.getElementById('canvas');
-const gl = canvas.getContext('webgl', { antialias:true, alpha:true });
+const ctx = canvas.getContext('2d', {alpha:true});
 const errorBox = document.getElementById('error');
-let selected = 0, yaw = -0.48, pitch = -0.78, scale = 0.052, dragging = false, lastX = 0, lastY = 0, spinning = false;
-let vertexBuffer = null, vertexCount = 0, program = null;
-
+let selected = 0, yaw = 0.55, pitch = -0.78, scale = 0.036, dragging = false, lastX = 0, lastY = 0, spinning = false;
+let meshData = null, vertexCount = 0, loadGeneration = 0, downloadObjectURL = null;
 function showError(message) { errorBox.style.display='grid'; errorBox.textContent=message; }
-function compile(type, source) {
-  const shader=gl.createShader(type); gl.shaderSource(shader,source); gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-  return shader;
-}
-function initGL() {
-  if (!gl) { showError('WebGL is unavailable in this browser. Try a current browser with hardware acceleration enabled.'); return false; }
-  const vs=`attribute vec3 aPosition; attribute vec3 aNormal; uniform float uYaw; uniform float uPitch; uniform float uScale; uniform float uAspect; varying vec3 vNormal; void main(){ vec3 p=aPosition-vec3(19.0,15.0,3.4); float cy=cos(uYaw), sy=sin(uYaw); vec3 q=vec3(cy*p.x-sy*p.y,sy*p.x+cy*p.y,p.z); float cp=cos(uPitch), sp=sin(uPitch); vec3 r=vec3(q.x,cp*q.y-sp*q.z,sp*q.y+cp*q.z); vec3 n=vec3(cy*aNormal.x-sy*aNormal.y,sy*aNormal.x+cy*aNormal.y,aNormal.z); vNormal=normalize(vec3(n.x,cp*n.y-sp*n.z,sp*n.y+cp*n.z)); gl_Position=vec4(r.x*uScale/uAspect,r.y*uScale,-r.z*0.018,1.0); }`;
-  const fs=`precision mediump float; varying vec3 vNormal; void main(){ vec3 n=normalize(vNormal); vec3 light=normalize(vec3(-0.35,-0.45,0.9)); float d=max(dot(n,light),0.0); float shade=0.44+0.56*d; vec3 base=vec3(0.48,0.55,0.62); gl_FragColor=vec4(base*shade,1.0); }`;
-  try {
-    program=gl.createProgram(); gl.attachShader(program,compile(gl.VERTEX_SHADER,vs)); gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(program);
-    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  } catch(e) { showError('Could not initialize the 3D renderer: '+e.message); return false; }
-  gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.clearColor(0,0,0,0);
-  vertexBuffer=gl.createBuffer(); return true;
-}
 function decodeSTL(buffer) {
-  const view=new DataView(buffer), stride=50;
   if (buffer.byteLength < 84) throw new Error('STL file is too short.');
-  const triangles=view.getUint32(80,true);
+  const view=new DataView(buffer), triangles=view.getUint32(80,true), stride=50;
   if (84+triangles*stride!==buffer.byteLength) throw new Error('Binary STL size is invalid.');
   const data=new Float32Array(triangles*18); let dst=0, off=84;
   for(let t=0;t<triangles;t++,off+=stride) {
     const nx=view.getFloat32(off,true), ny=view.getFloat32(off+4,true), nz=view.getFloat32(off+8,true);
     for(let v=0;v<3;v++) { const p=off+12+v*12; data[dst++]=view.getFloat32(p,true); data[dst++]=view.getFloat32(p+4,true); data[dst++]=view.getFloat32(p+8,true); data[dst++]=nx; data[dst++]=ny; data[dst++]=nz; }
   }
-  return { data, count:triangles*3 };
+  return {data,count:triangles*3};
 }
 async function loadModel(index) {
   selected=index; const m=models[index], generation=++loadGeneration;
-  vertexCount=0; errorBox.style.display='none';
+  vertexCount=0; meshData=null; errorBox.style.display='none';
   document.getElementById('modelName').textContent=m.name;
   document.getElementById('modelDescription').textContent=m.description;
   document.querySelectorAll('.model-button').forEach((b,i)=>b.setAttribute('aria-current',i===index?'true':'false'));
@@ -130,7 +111,7 @@ async function loadModel(index) {
     if(!response.ok) throw new Error('GitHub returned HTTP '+response.status);
     const bytes=await response.arrayBuffer(), mesh=decodeSTL(bytes);
     if(generation!==loadGeneration) return;
-    if(gl) { vertexCount=mesh.count; gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer); gl.bufferData(gl.ARRAY_BUFFER,mesh.data,gl.STATIC_DRAW); }
+    meshData=mesh.data; vertexCount=mesh.count;
     if(downloadObjectURL) URL.revokeObjectURL(downloadObjectURL);
     downloadObjectURL=URL.createObjectURL(new Blob([bytes],{type:'model/stl'}));
     link.href=downloadObjectURL;
@@ -141,18 +122,42 @@ async function loadModel(index) {
 function resize() {
   const dpr=Math.min(window.devicePixelRatio||1,2), w=Math.max(1,Math.floor(canvas.clientWidth*dpr)), h=Math.max(1,Math.floor(canvas.clientHeight*dpr));
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  if(gl) gl.viewport(0,0,w,h);
+}
+function transformPoint(x,y,z,cy,sy,cp,sp) {
+  x-=19; y-=15; z-=3.4;
+  const qx=cy*x-sy*y, qy=sy*x+cy*y;
+  return [qx,cp*qy-sp*z,sp*qy+cp*z];
 }
 function draw() {
-  resize(); if(gl&&vertexCount) {
-    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); gl.useProgram(program); gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer);
-    const pos=gl.getAttribLocation(program,'aPosition'), norm=gl.getAttribLocation(program,'aNormal');
-    gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos,3,gl.FLOAT,false,24,0);
-    gl.enableVertexAttribArray(norm); gl.vertexAttribPointer(norm,3,gl.FLOAT,false,24,12);
-    gl.uniform1f(gl.getUniformLocation(program,'uYaw'),yaw); gl.uniform1f(gl.getUniformLocation(program,'uPitch'),pitch);
-    gl.uniform1f(gl.getUniformLocation(program,'uScale'),scale); gl.uniform1f(gl.getUniformLocation(program,'uAspect'),canvas.width/canvas.height);
-    gl.drawArrays(gl.TRIANGLES,0,vertexCount);
-  }
+  resize();
+  if(ctx) {
+    const w=canvas.width,h=canvas.height;
+    ctx.clearRect(0,0,w,h);
+    if(meshData&&vertexCount) {
+      const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),pixelScale=scale*h/2;
+      const light=[-.35,-.45,.9],lightLength=Math.hypot(...light),faces=[];
+      for(let i=0;i<meshData.length;i+=18) {
+        const p=[];
+        for(let v=0;v<3;v++) {
+          const k=i+v*6, q=transformPoint(meshData[k],meshData[k+1],meshData[k+2],cy,sy,cp,sp);
+          p.push([w/2+q[0]*pixelScale,h/2-q[1]*pixelScale,q[2]]);
+        }
+        const nx=meshData[i+3],ny=meshData[i+4],nz=meshData[i+5];
+        const qnx=cy*nx-sy*ny,qny=sy*nx+cy*ny;
+        const rn=[qnx,cp*qny-sp*nz,sp*qny+cp*nz];
+        const shade=.44+.56*Math.max(0,(rn[0]*light[0]+rn[1]*light[1]+rn[2]*light[2])/lightLength);
+        const rgb=[.48,.55,.62].map(c=>Math.round(c*shade*255));
+        faces.push({p,depth:(p[0][2]+p[1][2]+p[2][2])/3,colour:'rgb('+rgb.join(',')+')'});
+      }
+      faces.sort((a,b)=>a.depth-b.depth);
+      ctx.lineJoin='round';
+      for(const face of faces) {
+        ctx.beginPath(); ctx.moveTo(face.p[0][0],face.p[0][1]);
+        ctx.lineTo(face.p[1][0],face.p[1][1]); ctx.lineTo(face.p[2][0],face.p[2][1]); ctx.closePath();
+        ctx.fillStyle=face.colour; ctx.fill();
+      }
+    }
+  } else showError('Canvas rendering is unavailable in this browser.');
   if(spinning) yaw+=0.004;
   requestAnimationFrame(draw);
 }
@@ -163,10 +168,10 @@ function buildMenu() {
 canvas.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);});
 canvas.addEventListener('pointermove',e=>{if(!dragging)return; yaw+=(e.clientX-lastX)*0.009; pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-lastY)*0.009));lastX=e.clientX;lastY=e.clientY;});
 canvas.addEventListener('pointerup',()=>dragging=false); canvas.addEventListener('pointercancel',()=>dragging=false);
-canvas.addEventListener('wheel',e=>{e.preventDefault();scale=Math.max(0.034,Math.min(0.085,scale*(e.deltaY>0?0.94:1.06)));},{passive:false});
-document.getElementById('resetButton').addEventListener('click',()=>{yaw=-0.48;pitch=-0.78;scale=0.052;});
+canvas.addEventListener('wheel',e=>{e.preventDefault();scale=Math.max(0.028,Math.min(0.085,scale*(e.deltaY>0?0.94:1.06)));},{passive:false});
+document.getElementById('resetButton').addEventListener('click',()=>{yaw=0.55;pitch=-0.78;scale=0.036;});
 document.getElementById('spinButton').addEventListener('click',e=>{spinning=!spinning;e.currentTarget.setAttribute('aria-pressed',String(spinning));e.currentTarget.textContent=spinning?'Stop rotation':'Auto rotate';});
-if(initGL()){} draw(); window.addEventListener('resize',resize); buildMenu(); loadModel(0);
+buildMenu(); draw(); window.addEventListener('resize',resize); loadModel(0);
 </script>
 </body>
 </html>
